@@ -154,6 +154,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "save_transcript": "Save transcript edits",
         "transcript_saved": "Transcript saved.",
         "run_analysis": "Run analysis",
+        "output_language": "Report / recommendation language",
+        "output_language_help": "Choose the language used for the generated PAALSS report and recommendations.",
         "stream_output": "Stream output",
         "missing_transcript": "Please upload a transcript or open a saved analysis first.",
         "missing_key": "Missing API key for Ollama Cloud. Set OLLAMA_API_KEY in secrets or environment variables.",
@@ -277,6 +279,8 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "save_transcript": "Guardar cambios de la transcripción",
         "transcript_saved": "Transcripción guardada.",
         "run_analysis": "Ejecutar análisis",
+        "output_language": "Idioma del informe / recomendaciones",
+        "output_language_help": "Elige el idioma del informe PAALSS y de las recomendaciones generadas.",
         "stream_output": "Transmitir salida",
         "missing_transcript": "Primero sube una transcripción o abre un análisis guardado.",
         "missing_key": "Falta la clave API para Ollama Cloud. Configura OLLAMA_API_KEY en secrets o variables de entorno.",
@@ -322,6 +326,29 @@ def _normalize_lang(lang: Any) -> str:
 def _app_title(lang: Optional[str] = None) -> str:
     chosen = _normalize_lang(lang or st.session_state.get("lang", "en"))
     return APP_TITLES.get(chosen, APP_TITLES["en"])
+
+
+def _generation_system_prompt(base_prompt: str, lang: str) -> str:
+    chosen = _normalize_lang(lang)
+
+    if chosen == "es":
+        language_instruction = """
+REQUISITO DE IDIOMA DE SALIDA:
+Escribe TODO el entregable final en español.
+Todos los títulos, encabezados, explicaciones, resultados, objetivos y recomendaciones deben estar en español.
+No cambies al inglés y no incluyas traducciones al inglés.
+Solo conserva texto en otro idioma cuando sea una cita literal de la transcripción, un nombre propio o una abreviatura establecida.
+""".strip()
+    else:
+        language_instruction = """
+OUTPUT LANGUAGE REQUIREMENT:
+Write the ENTIRE final deliverable in English.
+All titles, headings, explanations, results, objectives, and recommendations must be in English.
+Do not switch to Spanish or include Spanish translations.
+Only preserve another language when it is an exact transcript quotation, a proper name, or an established abbreviation.
+""".strip()
+
+    return f"{base_prompt.rstrip()}\n\n{language_instruction}"
 
 
 # ---------------- configuration helpers ----------------
@@ -483,15 +510,25 @@ if not _db_ready:
 
 def _persist_language(lang: str, save_cookie: bool = True) -> None:
     chosen = _normalize_lang(lang)
+    previous = _normalize_lang(st.session_state.get("lang", "en"))
+
+    # Update the current Streamlit session immediately.
     st.session_state["lang"] = chosen
-    cookies[LANGUAGE_COOKIE_KEY] = chosen
-    if save_cookie:
-        _save_cookies_once()
-    if st.session_state.get("user_id"):
+
+    # Persist the account preference before saving the cookie. This prevents a
+    # cookie-triggered rerun from restoring the previous database preference.
+    if st.session_state.get("user_id") and chosen != previous:
         try:
             set_user_language(str(st.session_state["user_id"]), chosen)
         except Exception:
             pass
+
+    # Avoid unnecessary cookie writes/reruns when the stored value is already
+    # the requested language.
+    if _normalize_lang(cookies.get(LANGUAGE_COOKIE_KEY) or "en") != chosen:
+        cookies[LANGUAGE_COOKIE_KEY] = chosen
+        if save_cookie:
+            _save_cookies_once()
 
 
 def _login(user_id: str, role: str, language: Optional[str] = None) -> None:
@@ -1741,32 +1778,34 @@ def _ensure_active_selection() -> None:
 # ---------------- rendering ----------------
 
 
-def _set_language(lang: str) -> None:
-    chosen = _normalize_lang(lang)
-    _persist_language(chosen)
+def _interface_language_changed(prefix: str) -> None:
+    selected = _normalize_lang(
+        st.session_state.get(f"{prefix}_language_selector", "en")
+    )
+    _persist_language(selected)
 
 
-def _select_english(prefix: str) -> None:
-    st.session_state[f"{prefix}_lang_en"] = True
-    st.session_state[f"{prefix}_lang_es"] = False
-    _set_language("en")
-
-
-def _select_spanish(prefix: str) -> None:
-    st.session_state[f"{prefix}_lang_en"] = False
-    st.session_state[f"{prefix}_lang_es"] = True
-    _set_language("es")
-
-
-def _render_language_checkboxes(prefix: str) -> None:
+def _render_language_selector(prefix: str) -> None:
     current = _normalize_lang(st.session_state.get("lang", "en"))
-    st.session_state[f"{prefix}_lang_en"] = current == "en"
-    st.session_state[f"{prefix}_lang_es"] = current == "es"
-    cols = st.columns(2)
-    with cols[0]:
-        st.checkbox("English", key=f"{prefix}_lang_en", on_change=_select_english, args=(prefix,))
-    with cols[1]:
-        st.checkbox("Español", key=f"{prefix}_lang_es", on_change=_select_spanish, args=(prefix,))
+    key = f"{prefix}_language_selector"
+
+    # Keep the widget synchronized with the persisted account/session language,
+    # including after logout/login with another account.
+    if _normalize_lang(st.session_state.get(key, current)) != current:
+        st.session_state[key] = current
+    elif key not in st.session_state:
+        st.session_state[key] = current
+
+    st.radio(
+        t("language"),
+        options=["en", "es"],
+        format_func=lambda value: "English" if value == "en" else "Español",
+        key=key,
+        horizontal=True,
+        label_visibility="collapsed",
+        on_change=_interface_language_changed,
+        args=(prefix,),
+    )
 
 
 def _render_login() -> None:
@@ -1820,7 +1859,7 @@ def _render_sidebar(models: List[str]) -> None:
         )
 
         st.markdown(f"## {_app_title()}")
-        _render_language_checkboxes("sidebar")
+        _render_language_selector("sidebar")
 
         if is_admin:
             st.radio(
@@ -2073,6 +2112,21 @@ def _render_chat_tab() -> None:
             on_click=_save_transcript,
         )
 
+        output_lang_key = f"output_lang_{int(record['id'])}"
+        if output_lang_key not in st.session_state:
+            st.session_state[output_lang_key] = _normalize_lang(
+                st.session_state.get("lang", "en")
+            )
+
+        output_lang = st.radio(
+            t("output_language"),
+            options=["en", "es"],
+            format_func=lambda value: "English" if value == "en" else "Español",
+            key=output_lang_key,
+            horizontal=True,
+            help=t("output_language_help"),
+        )
+
         run_cols = st.columns([0.45, 0.55])
         run = run_cols[0].button(
             t("run_analysis"),
@@ -2101,8 +2155,12 @@ def _render_chat_tab() -> None:
                 st.error(t("saved_model_unavailable"))
                 return
 
-            current_lang = _normalize_lang(st.session_state.get("lang", "en"))
-            current_prompt = get_system_prompt(get_default_system_prompt(current_lang), current_lang)
+            generation_lang = _normalize_lang(output_lang)
+            base_prompt = get_system_prompt(
+                get_default_system_prompt(generation_lang),
+                generation_lang,
+            )
+            current_prompt = _generation_system_prompt(base_prompt, generation_lang)
             update_analysis(
                 int(record["id"]),
                 title=str(st.session_state.get("editor_title") or record.get("title") or t("untitled_transcript")),
@@ -2117,7 +2175,12 @@ def _render_chat_tab() -> None:
                 rec_placeholder = st.empty()
             report_acc = ""
             recommendation_acc = ""
-            user_prompt = f"{t('user_prompt_intro')}\n\n{t('user_prompt_transcript')}\n{transcript_text}\n"
+            generation_strings = STRINGS[generation_lang]
+            user_prompt = (
+                f"{generation_strings['user_prompt_intro']}\n\n"
+                f"{generation_strings['user_prompt_transcript']}\n"
+                f"{transcript_text}\n"
+            )
             report_messages = [
                 {"role": "system", "content": current_prompt},
                 {"role": "user", "content": user_prompt},
@@ -2153,7 +2216,7 @@ def _render_chat_tab() -> None:
                 recommendation_prompt = build_recommendation_user_prompt(
                     transcript_text=transcript_text,
                     report_text=report_acc,
-                    lang=current_lang,
+                    lang=generation_lang,
                 )
                 recommendation_messages = [
                     {"role": "system", "content": current_prompt},
