@@ -1825,6 +1825,11 @@ def _render_brand_header() -> None:
         .paalss-brand-header .paalss-penn {{ width: 60%; max-width: 260px; }}
         .paalss-brand-header .paalss-fabrica {{ width: 25%; max-width: 94px; }}
         .paalss-brand-header img {{ display: block; width: 100%; height: auto; }}
+        section[data-testid="stSidebar"] .paalss-brand-header {{
+            gap: 12px; height: 76px; padding: 4px 8px; margin-bottom: 12px;
+        }}
+        section[data-testid="stSidebar"] .paalss-penn {{ max-width: 170px; }}
+        section[data-testid="stSidebar"] .paalss-fabrica {{ max-width: 64px; }}
         </style>
         <div class="paalss-brand-header" role="group" aria-label="Penn State y La Fábrica de Palabras">
             <div class="paalss-penn"><img src="data:image/png;base64,{penn_state}" alt="Penn State" /></div>
@@ -1836,7 +1841,8 @@ def _render_brand_header() -> None:
 
 
 def _render_login() -> None:
-    _render_brand_header()
+    with st.sidebar:
+        _render_brand_header()
     st.title(_app_title())
     if not any_admin_exists():
         st.subheader(t("bootstrap_title"))
@@ -1870,6 +1876,7 @@ def _render_login() -> None:
 
 def _render_sidebar(models: List[str]) -> None:
     with st.sidebar:
+        _render_brand_header()
         is_admin = st.session_state.get("role") == "admin"
         role_key = "role_admin" if is_admin else "role_user"
         current_model = get_active_model(DEFAULT_MODEL_FROM_CONFIG)
@@ -2471,7 +2478,6 @@ def _render_search_tab() -> None:
 
 def _render_analyzer_page() -> None:
     _ensure_active_selection()
-    _render_brand_header()
     st.title(_app_title())
 
     chat_tab, search_tab = st.tabs([t("chat_tab"), t("search_tab")])
