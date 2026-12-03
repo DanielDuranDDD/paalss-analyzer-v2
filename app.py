@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import io
 import json
 import os
@@ -1808,7 +1809,34 @@ def _render_language_selector(prefix: str) -> None:
     )
 
 
+def _render_brand_header() -> None:
+    asset_dir = Path(__file__).resolve().parent
+    penn_state = base64.b64encode((asset_dir / "penn-state.png").read_bytes()).decode("ascii")
+    fabrica = base64.b64encode((asset_dir / "fabrica-palabras.png").read_bytes()).decode("ascii")
+    st.markdown(
+        f"""
+        <style>
+        .paalss-brand-header {{
+            display: flex; align-items: center; justify-content: center;
+            gap: clamp(12px, 4vw, 36px); height: 112px;
+            padding: 8px 16px; margin-bottom: 20px;
+            background: #fff; border-radius: 12px; overflow: hidden;
+        }}
+        .paalss-brand-header .paalss-penn {{ width: 60%; max-width: 260px; }}
+        .paalss-brand-header .paalss-fabrica {{ width: 25%; max-width: 94px; }}
+        .paalss-brand-header img {{ display: block; width: 100%; height: auto; }}
+        </style>
+        <div class="paalss-brand-header" role="group" aria-label="Penn State y La Fábrica de Palabras">
+            <div class="paalss-penn"><img src="data:image/png;base64,{penn_state}" alt="Penn State" /></div>
+            <div class="paalss-fabrica"><img src="data:image/png;base64,{fabrica}" alt="La Fábrica de Palabras · Sol Solís" /></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 def _render_login() -> None:
+    _render_brand_header()
     st.title(_app_title())
     if not any_admin_exists():
         st.subheader(t("bootstrap_title"))
@@ -2443,6 +2471,7 @@ def _render_search_tab() -> None:
 
 def _render_analyzer_page() -> None:
     _ensure_active_selection()
+    _render_brand_header()
     st.title(_app_title())
 
     chat_tab, search_tab = st.tabs([t("chat_tab"), t("search_tab")])
@@ -2476,3 +2505,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
